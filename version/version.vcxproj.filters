@@ -45,6 +45,9 @@
     <ClCompile Include="fullscreen_fix.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="resolution_patch.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="dll_loader.h">
@@ -75,6 +78,15 @@
       <Filter>Resource Files</Filter>
     </ClInclude>
     <ClInclude Include="fullscreen_fix.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="resolution_config.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="resolution_patch.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="resolution_tables.h">
       <Filter>Source Files</Filter>
     </ClInclude>
   </ItemGroup>

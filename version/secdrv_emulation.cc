@@ -6,6 +6,7 @@
 #include <cassert>
 #include "func_hooker.h"
 #include "fullscreen_fix.h"
+#include "resolution_patch.h"
 #include "../third_party/SafeDiscShim/src/secdrv_ioctl.h"
 
 using namespace secdrvIoctl;
@@ -54,10 +55,25 @@ HWND WINAPI hook_createwindowexa(DWORD dwExStyle, LPCSTR lpClassName,
     LPCSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight,
     HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam) {
   func_hooker::rehook_on_exit rehook(createwindowexa);
+  // SafeDisc has already decrypted the game at this point. Normally the patch
+  // is installed earlier via nocd::nocd_get_module_file_name_a() (before
+  // .CRT$XCU); this fallback handles environments where nocd_patch did not fire.
+  const bool is_main_window =
+      (lpClassName != nullptr &&
+       reinterpret_cast<uintptr_t>(lpClassName) > 0xFFFF &&
+       lstrcmpiA(lpClassName, "dummy") != 0);
+  if (is_main_window) {
+    resolution::install();
+    if (resolution::is_applied() && nWidth == 1024 && nHeight == 768) {
+      nWidth = resolution::target_width();
+      nHeight = resolution::target_height();
+    }
+  }
+
   HWND hwnd = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, X, Y,
       nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
 
-  if (lstrcmpiA(lpClassName, "dummy") != 0) {
+  if (is_main_window) {
     rehook.cancel();
     ntdeviceiocontrolfile.unhook();
     createfilea.unhook();

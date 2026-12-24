@@ -10,7 +10,7 @@
 
 * 본 패치 적용 시, [SafeDisc를 지원하지 않는 Windows 10 및 11](https://en.wikipedia.org/wiki/SafeDisc#SafeDisc_driver_vulnerabilities) 에서 한국 정식 발매된 한글판 삼국지9 파워업키트를 정상 실행할 수 있습니다.
 * 편의를 위해 CD 체크도 무효화(일명 NoCD Patch) 하여 CD 없이 실행 가능합니다.
-* 전체화면(Full screeen)이 정상 동작합니다.
+* 모니터 해상도가 1024×768 이상인 경우(예: 1920×1080, 2560×1440, 3840×2160 등) 현재 모니터 해상도에 맞춰 화면을 표시합니다.
 
 
 ## 사용법
