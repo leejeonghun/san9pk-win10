@@ -5,7 +5,6 @@
 #include <winternl.h>
 #include <cassert>
 #include "func_hooker.h"
-#include "fullscreen_fix.h"
 #include "multi_search_patch.h"
 #include "resolution_patch.h"
 #include "scroll_patch.h"
@@ -81,10 +80,6 @@ HWND WINAPI hook_createwindowexa(DWORD dwExStyle, LPCSTR lpClassName,
     rehook.cancel();
     ntdeviceiocontrolfile.unhook();
     createfilea.unhook();
-
-    if (~dwStyle & WS_CAPTION) {
-      fullscreen::fix(hwnd);
-    }
   }
 
   return hwnd;
