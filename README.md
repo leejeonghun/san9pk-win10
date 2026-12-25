@@ -1,10 +1,16 @@
 [![License](https://img.shields.io/badge/license-GPL--3-orange)](https://opensource.org/license/gpl-3-0)
 [![CI](https://github.com/leejeonghun/san9pk-win10/actions/workflows/main.yml/badge.svg)](https://github.com/leejeonghun/san9pk-win10/actions/workflows/main.yml)
+[![Latest Release](https://img.shields.io/github/v/release/leejeonghun/san9pk-win10)](https://github.com/leejeonghun/san9pk-win10/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/leejeonghun/san9pk-win10/total)](https://github.com/leejeonghun/san9pk-win10/releases/latest)
+
 # san9pk-win10
 
 
 한국 정식 발매된 한글판 삼국지9 파워업키트를 Windows 10 및 11 에서 실행할 수 있게 하는 패치입니다.
 
+최신 버전의 패치는 [여기](https://github.com/leejeonghun/san9pk-win10/releases/latest)에서 내려받을 수 있습니다.
+
+<img width="1920" height="1080" alt="san9hd" src="https://github.com/user-attachments/assets/d79a3217-6984-4fdd-aa47-22df03021b51" />
 
 ## 기능
 
@@ -19,7 +25,7 @@
 
 * 본 패치는 한국 정식 발매된 한글판 삼국지9 파워업키트를 설치 후, 파워업키트용 업데이트를 설치한 환경에서 사용 가능합니다.
 * 업데이트를 설치한 실행파일 San9PK.exe 의 용량은 3,523,205 바이트이며, 바이너리 버전은 1.0.1.0 입니다.
-* [Releases](https://github.com/leejeonghun/san9pk-win10/releases) 항목에서 빌드된 version.dll 파일을 다운로드 받아 게임 설치 폴더, 즉 실행파일 San9PK.exe 이 있는 폴더에 복사한 후 게임을 실행하면 됩니다.
+* [Releases](https://github.com/leejeonghun/san9pk-win10/releases/latest) 항목에서 빌드된 version.dll 파일을 다운로드 받아 게임 설치 폴더, 즉 실행파일 San9PK.exe 이 있는 폴더에 복사한 후 게임을 실행하면 됩니다.
 * 해당 파일을 삭제하면 원복됩니다.
 * 개인적으로 만든 프로그램이라, 디지털 서명이 되어 있지 않습니다. 다운로드 및 압축 해제 시 웹브라우저 보안 경고 및 윈도우에서 스마트 스크린 경고가 뜰 수 있으므로 참고 부탁드립니다.
 
