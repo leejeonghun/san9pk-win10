@@ -2,6 +2,7 @@
 
 #include "nocd_patch.h"
 #include "code_patcher.h"
+#include "multi_search_patch.h"
 #include "resolution_patch.h"
 
 namespace nocd {
@@ -10,19 +11,22 @@ uint32_t patch_target_addr_a = 0;
 uint32_t patch_target_addr_b = 0;
 uint32_t patch_target_addr_c = 0;
 LONG g_resolution_init_done = 0;
+LONG g_multi_search_init_done = 0;
 
-static void try_install_resolution_patch() {
-  if (InterlockedCompareExchange(&g_resolution_init_done, 0, 0) != 0) {
-    return;
-  }
-  if (resolution::install()) {
+static void try_install_runtime_patches() {
+  if (InterlockedCompareExchange(&g_resolution_init_done, 0, 0) == 0 &&
+      resolution::install()) {
     InterlockedExchange(&g_resolution_init_done, 1);
+  }
+  if (InterlockedCompareExchange(&g_multi_search_init_done, 0, 0) == 0 &&
+      multi_search::install()) {
+    InterlockedExchange(&g_multi_search_init_done, 1);
   }
 }
 
 static DWORD WINAPI nocd_get_module_file_name_a(
     HMODULE hModule, LPSTR lpFilename, DWORD nSize) {
-  try_install_resolution_patch();
+  try_install_runtime_patches();
   return GetModuleFileNameA(hModule, lpFilename, nSize);
 }
 

@@ -93,6 +93,7 @@
     <ClCompile Include="code_patcher.cc" />
     <ClCompile Include="fullscreen_fix.cc" />
     <ClCompile Include="func_hooker.cc" />
+    <ClCompile Include="multi_search_patch.cc" />
     <ClCompile Include="nocd_patch.cc" />
     <ClCompile Include="resolution_patch.cc" />
     <ClCompile Include="main.cc" />
@@ -110,6 +111,7 @@
     <ClInclude Include="dll_loader.h" />
     <ClInclude Include="fullscreen_fix.h" />
     <ClInclude Include="func_hooker.h" />
+    <ClInclude Include="multi_search_patch.h" />
     <ClInclude Include="nocd_patch.h" />
     <ClInclude Include="precompile.h" />
     <ClInclude Include="resolution_config.h" />

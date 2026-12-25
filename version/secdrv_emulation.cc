@@ -6,6 +6,7 @@
 #include <cassert>
 #include "func_hooker.h"
 #include "fullscreen_fix.h"
+#include "multi_search_patch.h"
 #include "resolution_patch.h"
 #include "../third_party/SafeDiscShim/src/secdrv_ioctl.h"
 
@@ -64,6 +65,7 @@ HWND WINAPI hook_createwindowexa(DWORD dwExStyle, LPCSTR lpClassName,
        lstrcmpiA(lpClassName, "dummy") != 0);
   if (is_main_window) {
     resolution::install();
+    multi_search::install();
     if (resolution::is_applied() && nWidth == 1024 && nHeight == 768) {
       nWidth = resolution::target_width();
       nHeight = resolution::target_height();

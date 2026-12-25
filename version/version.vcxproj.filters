@@ -48,6 +48,9 @@
     <ClCompile Include="resolution_patch.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="multi_search_patch.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="dll_loader.h">
@@ -87,6 +90,9 @@
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="resolution_tables.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="multi_search_patch.h">
       <Filter>Source Files</Filter>
     </ClInclude>
   </ItemGroup>
