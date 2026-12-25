@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "dll_loader.h"
 #include "nocd_patch.h"
+#include "scroll_patch.h"
 #include "secdrv_emulation.h"
 
 static dll_loader version(L"version", true);
@@ -34,6 +35,9 @@ int APIENTRY DllMain(HMODULE hDLL, DWORD Reason, LPVOID Reserved) {
       break;
 
     case DLL_PROCESS_DETACH:
+      if (Reserved == nullptr) {
+        scroll::shutdown();
+      }
       break;
   }
 

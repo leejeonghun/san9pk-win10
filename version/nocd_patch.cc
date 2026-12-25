@@ -4,6 +4,7 @@
 #include "code_patcher.h"
 #include "multi_search_patch.h"
 #include "resolution_patch.h"
+#include "scroll_patch.h"
 
 namespace nocd {
 
@@ -12,6 +13,7 @@ uint32_t patch_target_addr_b = 0;
 uint32_t patch_target_addr_c = 0;
 LONG g_resolution_init_done = 0;
 LONG g_multi_search_init_done = 0;
+LONG g_scroll_init_done = 0;
 
 static void try_install_runtime_patches() {
   if (InterlockedCompareExchange(&g_resolution_init_done, 0, 0) == 0 &&
@@ -21,6 +23,10 @@ static void try_install_runtime_patches() {
   if (InterlockedCompareExchange(&g_multi_search_init_done, 0, 0) == 0 &&
       multi_search::install()) {
     InterlockedExchange(&g_multi_search_init_done, 1);
+  }
+  if (InterlockedCompareExchange(&g_scroll_init_done, 0, 0) == 0 &&
+      scroll::install()) {
+    InterlockedExchange(&g_scroll_init_done, 1);
   }
 }
 

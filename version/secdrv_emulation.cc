@@ -8,6 +8,7 @@
 #include "fullscreen_fix.h"
 #include "multi_search_patch.h"
 #include "resolution_patch.h"
+#include "scroll_patch.h"
 #include "../third_party/SafeDiscShim/src/secdrv_ioctl.h"
 
 using namespace secdrvIoctl;
@@ -66,6 +67,7 @@ HWND WINAPI hook_createwindowexa(DWORD dwExStyle, LPCSTR lpClassName,
   if (is_main_window) {
     resolution::install();
     multi_search::install();
+    scroll::install();
     if (resolution::is_applied() && nWidth == 1024 && nHeight == 768) {
       nWidth = resolution::target_width();
       nHeight = resolution::target_height();

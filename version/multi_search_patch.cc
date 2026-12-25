@@ -171,7 +171,7 @@ bool verify_signature() {
   static constexpr uint8_t kDescCols[7] = {
       0x1E, 0x16, 0x1B, 0x1C, 0x1D, 0xA2, 0x00,
   };
-  // CP949 "탐색\0"
+  // CP949 "search\0" (0xC5 0xBD 0xBB 0xF6 0x00)
   static constexpr uint8_t kStrSearchBytes[5] = {0xC5, 0xBD, 0xBB, 0xF6, 0x00};
 
   if (memcmp(reinterpret_cast<const void*>(0x004ED748), kSearchSelectCtx,
@@ -276,7 +276,7 @@ int __cdecl hook_search_select(void** out_person_ptr, person_list* src_list,
   }
 
   // KR search descriptor (0x0066E794) uses the exact same 6 columns as the
-  // commercial descriptor (0x0066E728) and already has title "탐색".
+  // commercial descriptor (0x0066E728) and already has the "search" title.
   const int ret = reinterpret_cast<multi_select_fn>(kFnMultiSelect)(
       &g_multi_search_list, src_list, src_list->count, ui_id, desc, 1, 0);
   if (ret == 0) {

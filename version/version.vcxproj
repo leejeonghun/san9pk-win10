@@ -96,6 +96,7 @@
     <ClCompile Include="multi_search_patch.cc" />
     <ClCompile Include="nocd_patch.cc" />
     <ClCompile Include="resolution_patch.cc" />
+    <ClCompile Include="scroll_patch.cc" />
     <ClCompile Include="main.cc" />
     <ClCompile Include="precompile.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
@@ -117,6 +118,7 @@
     <ClInclude Include="resolution_config.h" />
     <ClInclude Include="resolution_patch.h" />
     <ClInclude Include="resolution_tables.h" />
+    <ClInclude Include="scroll_patch.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="secdrv\spdlog\spdlog.h" />
     <ClInclude Include="secdrv_emulation.h" />
