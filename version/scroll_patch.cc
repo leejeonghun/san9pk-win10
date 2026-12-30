@@ -3,7 +3,6 @@
 #include "scroll_patch.h"
 #include <cstdint>
 #include <cstring>
-#include <vector>
 #include "code_patcher.h"
 
 namespace scroll {
@@ -65,9 +64,11 @@ constexpr size_t kViewTickPeriodOffset = 0xE8;
 constexpr size_t kViewScrollStepCountOffset = 0x180;
 constexpr size_t kViewEdgeScrollEnabledOffset = 0x184;
 
-// CDIB offsets (verified from 0x005BF810, 0x005BFE50, 0x005C0310).
+// CDIB offsets (verified from 0x005BF810, 0x005BFE50, 0x005C0310, 0x005C04B9).
 constexpr size_t kDibBitsOffset = 0x04;
 constexpr size_t kDibTopDownOffset = 0x18;
+constexpr size_t kDibWidthOffset = 0x1E;
+constexpr size_t kDibHeightOffset = 0x20;
 constexpr size_t kDibBppOffset = 0x22;
 constexpr size_t kDibClipLeftOffset = 0x28;
 constexpr size_t kDibClipTopOffset = 0x2C;
@@ -116,97 +117,8 @@ double g_scroll_hold_ms = 0.0;
 double g_scroll_remainder_px = 0.0;
 bool g_in_scroll = false;
 
-struct patch_backup {
-  uintptr_t addr = 0;
-  std::vector<uint8_t> bytes;
-};
-
-class patch_txn final {
- public:
-  ~patch_txn() {
-    if (!committed_) {
-      rollback();
-    }
-  }
-
-  bool write_bytes(uintptr_t addr, const void* data, uint32_t length) {
-    if (addr == 0 || data == nullptr || length == 0) {
-      return false;
-    }
-
-    patch_backup entry;
-    entry.addr = addr;
-    entry.bytes.resize(length);
-    memcpy(entry.bytes.data(), reinterpret_cast<const void*>(addr), length);
-
-    if (!code_patcher::write_bytes(addr, data, length)) {
-      return false;
-    }
-
-    backups_.push_back(std::move(entry));
-    return true;
-  }
-
-  bool write_jmp_with_nops(uintptr_t site_va, const void* target,
-                           uint32_t total_len) {
-    if (total_len < 5) {
-      return false;
-    }
-
-    std::vector<uint8_t> buf(total_len, 0x90);
-    buf[0] = 0xE9;
-    const int32_t rel = static_cast<int32_t>(
-        reinterpret_cast<uintptr_t>(target) - (site_va + 5));
-    memcpy(buf.data() + 1, &rel, sizeof(rel));
-    return write_bytes(site_va, buf.data(), total_len);
-  }
-
-  bool write_nops(uintptr_t addr, uint32_t length) {
-    std::vector<uint8_t> nops(length, 0x90);
-    return write_bytes(addr, nops.data(), length);
-  }
-
-  void commit() {
-    committed_ = true;
-    backups_.clear();
-  }
-
- private:
-  void rollback() {
-    for (auto it = backups_.rbegin(); it != backups_.rend(); ++it) {
-      code_patcher::write_bytes(
-          it->addr, it->bytes.data(),
-          static_cast<uint32_t>(it->bytes.size()));
-    }
-    backups_.clear();
-  }
-
-  std::vector<patch_backup> backups_;
-  bool committed_ = false;
-};
-
-bool is_range_readable(uintptr_t addr, size_t len) {
-  size_t done = 0;
-  while (done < len) {
-    MEMORY_BASIC_INFORMATION mbi = {};
-    if (VirtualQuery(reinterpret_cast<LPCVOID>(addr + done), &mbi,
-                     sizeof(mbi)) == 0) {
-      return false;
-    }
-    if (mbi.State != MEM_COMMIT ||
-        (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
-      return false;
-    }
-    const uintptr_t region_end =
-        reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    const size_t avail = region_end - (addr + done);
-    done += (len - done < avail) ? (len - done) : avail;
-  }
-  return true;
-}
-
 bool match_bytes(uintptr_t addr, const uint8_t* expected, size_t len) {
-  return is_range_readable(addr, len) &&
+  return code_patcher::is_range_readable(addr, len) &&
          memcmp(reinterpret_cast<const void*>(addr), expected, len) == 0;
 }
 
@@ -295,7 +207,7 @@ bool verify_signature() {
          match_bytes(kFnOrigMainmapTick, kTickHead, sizeof(kTickHead)) &&
          match_bytes(0x00520320, kEdgeBranchCtx, sizeof(kEdgeBranchCtx)) &&
          match_bytes(kFnGetFadeState, kFadeFnSig, sizeof(kFadeFnSig)) &&
-         is_range_readable(kGlobalFadeState, sizeof(uint32_t)) &&
+         code_patcher::is_range_readable(kGlobalFadeState, sizeof(uint32_t)) &&
          match_bytes(kFnScrollStep, kScrollStepHead, sizeof(kScrollStepHead)) &&
          match_bytes(kFnCursorUpdate, kCursorUpdateHead,
                      sizeof(kCursorUpdateHead)) &&
@@ -316,10 +228,10 @@ bool verify_signature() {
          match_bytes(0x0051D8BC, kStrip2LoopSig, sizeof(kStrip2LoopSig));
 }
 
-void reset_scroll_state(uint8_t* view) {
+void reset_scroll_state(uint8_t* view, int32_t dir = -1, int64_t qpc = 0) {
   g_last_view = view;
-  g_last_scroll_qpc = 0;
-  g_last_scroll_dir = -1;
+  g_last_scroll_qpc = qpc;
+  g_last_scroll_dir = dir;
   g_scroll_hold_ms = 0.0;
   g_scroll_remainder_px = 0.0;
 }
@@ -425,10 +337,7 @@ void scroll_if_needed(uint8_t* view) {
       (edge_enabled != 0) ? find_auto_scroll_dir(GetCursor()) : -1;
 
   if (dir < 0) {
-    g_last_scroll_dir = -1;
-    g_last_scroll_qpc = 0;
-    g_scroll_hold_ms = 0.0;
-    g_scroll_remainder_px = 0.0;
+    reset_scroll_state(g_last_view);
     return;
   }
 
@@ -437,10 +346,7 @@ void scroll_if_needed(uint8_t* view) {
       reinterpret_cast<uint32_t*>(view + kViewScrollStepCountOffset);
   const bool starting_scroll = (dir != g_last_scroll_dir || *step_count == 0);
   if (starting_scroll) {
-    g_last_scroll_dir = dir;
-    g_last_scroll_qpc = now_qpc;
-    g_scroll_hold_ms = 0.0;
-    g_scroll_remainder_px = 0.0;
+    reset_scroll_state(g_last_view, dir, now_qpc);
   } else if (g_last_scroll_qpc != 0 &&
              qpc_delta_ms(g_last_scroll_qpc, now_qpc) <
                  static_cast<double>(kScrollTickMs)) {
@@ -498,10 +404,7 @@ void scroll_if_needed(uint8_t* view) {
   } else {
     const POINT reset_pt = {0x200, 0x180};
     reinterpret_cast<cursor_update_fn>(kFnCursorUpdate)(view, &reset_pt, 1);
-    g_last_scroll_dir = -1;
-    g_last_scroll_qpc = 0;
-    g_scroll_hold_ms = 0.0;
-    g_scroll_remainder_px = 0.0;
+    reset_scroll_state(g_last_view);
   }
 
   reinterpret_cast<thiscall_void_fn>(kFnUnlockRender)(view);
@@ -526,77 +429,76 @@ void __cdecl scroll_dib_in_place(uint8_t* dib, int32_t dst_x, int32_t dst_y,
 
   uint8_t* const bits = *reinterpret_cast<uint8_t**>(dib + kDibBitsOffset);
   const int16_t bpp = *reinterpret_cast<const int16_t*>(dib + kDibBppOffset);
-  if (bits == nullptr || bpp != 16) {
+  const int32_t dib_w = *reinterpret_cast<const int16_t*>(dib + kDibWidthOffset);
+  const int32_t dib_h = *reinterpret_cast<const int16_t*>(dib + kDibHeightOffset);
+  if (bits == nullptr || bpp != 16 || dib_w <= 0 || dib_h <= 0) {
     return;
   }
 
-  const int32_t clip_left =
+  int32_t clip_left =
       *reinterpret_cast<const int32_t*>(dib + kDibClipLeftOffset);
-  const int32_t clip_top =
+  int32_t clip_top =
       *reinterpret_cast<const int32_t*>(dib + kDibClipTopOffset);
-  const int32_t clip_right =
+  int32_t clip_right =
       *reinterpret_cast<const int32_t*>(dib + kDibClipRightOffset);
-  const int32_t clip_bottom =
+  int32_t clip_bottom =
       *reinterpret_cast<const int32_t*>(dib + kDibClipBottomOffset);
-  const int32_t clip_w = clip_right - clip_left;
-  const int32_t clip_h = clip_bottom - clip_top;
-  if (clip_w <= 0 || clip_h <= 0) {
+  if (clip_left < 0) clip_left = 0;
+  if (clip_top < 0) clip_top = 0;
+  if (clip_right > dib_w) clip_right = dib_w;
+  if (clip_bottom > dib_h) clip_bottom = dib_h;
+  if (clip_right <= clip_left || clip_bottom <= clip_top) {
     return;
   }
 
-  src_x -= clip_left;
-  dst_x -= clip_left;
-  src_y -= clip_top;
-  dst_y -= clip_top;
-
-  if (src_x < 0) {
-    const int32_t d = -src_x;
-    src_x = 0;
+  if (src_x < clip_left) {
+    const int32_t d = clip_left - src_x;
+    src_x = clip_left;
     dst_x += d;
     width -= d;
   }
-  if (dst_x < 0) {
-    const int32_t d = -dst_x;
-    dst_x = 0;
+  if (dst_x < clip_left) {
+    const int32_t d = clip_left - dst_x;
+    dst_x = clip_left;
     src_x += d;
     width -= d;
   }
-  if (src_y < 0) {
-    const int32_t d = -src_y;
-    src_y = 0;
+  if (src_y < clip_top) {
+    const int32_t d = clip_top - src_y;
+    src_y = clip_top;
     dst_y += d;
     height -= d;
   }
-  if (dst_y < 0) {
-    const int32_t d = -dst_y;
-    dst_y = 0;
+  if (dst_y < clip_top) {
+    const int32_t d = clip_top - dst_y;
+    dst_y = clip_top;
     src_y += d;
     height -= d;
   }
-  if (src_x + width > clip_w) {
-    width = clip_w - src_x;
+  if (width > clip_right - src_x) {
+    width = clip_right - src_x;
   }
-  if (dst_x + width > clip_w) {
-    width = clip_w - dst_x;
+  if (width > clip_right - dst_x) {
+    width = clip_right - dst_x;
   }
-  if (src_y + height > clip_h) {
-    height = clip_h - src_y;
+  if (height > clip_bottom - src_y) {
+    height = clip_bottom - src_y;
   }
-  if (dst_y + height > clip_h) {
-    height = clip_h - dst_y;
+  if (height > clip_bottom - dst_y) {
+    height = clip_bottom - dst_y;
   }
   if (width <= 0 || height <= 0 || (src_x == dst_x && src_y == dst_y)) {
     return;
   }
 
   const size_t pitch =
-      ((static_cast<size_t>(clip_w) * 16u + 7u) / 8u + 3u) & ~static_cast<size_t>(3u);
+      ((static_cast<size_t>(dib_w) * 16u + 7u) / 8u + 3u) & ~static_cast<size_t>(3u);
   const size_t copy_bytes = static_cast<size_t>(width) * 2u;
   const bool top_down =
       *reinterpret_cast<const int32_t*>(dib + kDibTopDownOffset) != 0;
 
-  const int32_t src_mem_y = top_down ? src_y : (clip_h - src_y - height);
-  const int32_t dst_mem_y = top_down ? dst_y : (clip_h - dst_y - height);
+  const int32_t src_mem_y = top_down ? src_y : (dib_h - src_y - height);
+  const int32_t dst_mem_y = top_down ? dst_y : (dib_h - dst_y - height);
   const size_t src_x_bytes = static_cast<size_t>(src_x) * 2u;
   const size_t dst_x_bytes = static_cast<size_t>(dst_x) * 2u;
 

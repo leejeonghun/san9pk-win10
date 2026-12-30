@@ -80,7 +80,6 @@ person_list g_multi_search_list = {
     0x0A,
     kRttiCPersonData,
 };
-list_node* g_search_person_head = nullptr;
 
 using remove_all_fn = void(__thiscall*)(person_list*);
 using add_tail_fn = void(__thiscall*)(person_list*, void*);
@@ -92,28 +91,8 @@ using multi_select_fn = int(__cdecl*)(
 using perform_fn = void(__thiscall*)(void*);
 using get_force_fn = void*(__thiscall*)(void*);
 
-bool is_range_readable(uintptr_t addr, size_t len) {
-  size_t done = 0;
-  while (done < len) {
-    MEMORY_BASIC_INFORMATION mbi = {};
-    if (VirtualQuery(reinterpret_cast<LPCVOID>(addr + done), &mbi,
-                     sizeof(mbi)) == 0) {
-      return false;
-    }
-    if (mbi.State != MEM_COMMIT ||
-        (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
-      return false;
-    }
-    const uintptr_t region_end =
-        reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    const size_t avail = region_end - (addr + done);
-    done += (len - done < avail) ? (len - done) : avail;
-  }
-  return true;
-}
-
 bool verify_rel32_branch(uintptr_t site_va, uint8_t opcode, uintptr_t target) {
-  if (!is_range_readable(site_va, 5)) {
+  if (!code_patcher::is_range_readable(site_va, 5)) {
     return false;
   }
   const auto* p = reinterpret_cast<const uint8_t*>(site_va);
@@ -132,23 +111,23 @@ bool verify_signature() {
     return false;
   }
 
-  if (!is_range_readable(0x004ED748, 17) ||
-      !is_range_readable(0x00487154, 10) ||
-      !is_range_readable(kFnMultiSelect, 16) ||
-      !is_range_readable(kFnSingleSelect, 16) ||
-      !is_range_readable(kFnPerformOrig, 5) ||
-      !is_range_readable(kFnCancelTarget, 16) ||
-      !is_range_readable(kFnListRemoveAll, 16) ||
-      !is_range_readable(kFnListAddTail, 16) ||
-      !is_range_readable(kFnListSort, 16) ||
-      !is_range_readable(kFnListContains, 16) ||
-      !is_range_readable(kFnIsPlayerFlag, 7) ||
-      !is_range_readable(kVtableCPersonList, 4) ||
-      !is_range_readable(kRttiCPersonData, 4) ||
-      !is_range_readable(kVtableSearchTask, 0x30) ||
-      !is_range_readable(kDescSearch, sizeof(list_desc)) ||
-      !is_range_readable(kDescSearchCols, 7) ||
-      !is_range_readable(kStrSearch, 5)) {
+  if (!code_patcher::is_range_readable(0x004ED748, 17) ||
+      !code_patcher::is_range_readable(0x00487154, 10) ||
+      !code_patcher::is_range_readable(kFnMultiSelect, 16) ||
+      !code_patcher::is_range_readable(kFnSingleSelect, 16) ||
+      !code_patcher::is_range_readable(kFnPerformOrig, 5) ||
+      !code_patcher::is_range_readable(kFnCancelTarget, 16) ||
+      !code_patcher::is_range_readable(kFnListRemoveAll, 16) ||
+      !code_patcher::is_range_readable(kFnListAddTail, 16) ||
+      !code_patcher::is_range_readable(kFnListSort, 16) ||
+      !code_patcher::is_range_readable(kFnListContains, 16) ||
+      !code_patcher::is_range_readable(kFnIsPlayerFlag, 7) ||
+      !code_patcher::is_range_readable(kVtableCPersonList, 4) ||
+      !code_patcher::is_range_readable(kRttiCPersonData, 4) ||
+      !code_patcher::is_range_readable(kVtableSearchTask, 0x30) ||
+      !code_patcher::is_range_readable(kDescSearch, sizeof(list_desc)) ||
+      !code_patcher::is_range_readable(kDescSearchCols, 7) ||
+      !code_patcher::is_range_readable(kStrSearch, 5)) {
     return false;
   }
 
@@ -241,7 +220,6 @@ bool verify_signature() {
 }
 
 void __cdecl clear_search_person_list() {
-  g_search_person_head = nullptr;
   if (g_multi_search_list.head != nullptr ||
       g_multi_search_list.blocks != nullptr ||
       g_multi_search_list.count != 0) {
@@ -277,6 +255,7 @@ int __cdecl hook_search_select(void** out_person_ptr, person_list* src_list,
 
   // KR search descriptor (0x0066E794) uses the exact same 6 columns as the
   // commercial descriptor (0x0066E728) and already has the "search" title.
+  // All 16 native callers of kFnMultiSelect pass p6 = 1 (single-select passes 0, 0).
   const int ret = reinterpret_cast<multi_select_fn>(kFnMultiSelect)(
       &g_multi_search_list, src_list, src_list->count, ui_id, desc, 1, 0);
   if (ret == 0) {
@@ -285,12 +264,11 @@ int __cdecl hook_search_select(void** out_person_ptr, person_list* src_list,
 
   if (g_multi_search_list.head == nullptr ||
       g_multi_search_list.head->data == nullptr) {
-    g_search_person_head = nullptr;
+    clear_search_person_list();
     return 0;
   }
 
   *out_person_ptr = g_multi_search_list.head->data;
-  g_search_person_head = g_multi_search_list.head;
   return ret;
 }
 
@@ -322,7 +300,7 @@ void call_perform_as_ai(void* task, void* person) {
 
 void __fastcall hook_search_perform(void* task) {
   auto perform = reinterpret_cast<perform_fn>(kFnPerformOrig);
-  list_node* const first = g_search_person_head;
+  list_node* const first = g_multi_search_list.head;
   if (first == nullptr) {
     perform(task);
     return;
@@ -354,6 +332,13 @@ void __fastcall hook_search_perform(void* task) {
 
   auto* const active_list =
       reinterpret_cast<person_list*>(kGlobalActivePersonList);
+  // CSearchTask's constructor populates active_list with the task's primary
+  // officer; bail out if a stale selection survived (e.g. save load).
+  if (active_list->head == nullptr || active_list->head->data != persons[0]) {
+    perform(task);
+    return;
+  }
+
   auto remove_all = reinterpret_cast<remove_all_fn>(kFnListRemoveAll);
   auto add_tail = reinterpret_cast<add_tail_fn>(kFnListAddTail);
 
@@ -365,6 +350,11 @@ void __fastcall hook_search_perform(void* task) {
     } else {
       call_perform_as_ai(task, persons[i]);
     }
+  }
+
+  if (persons.size() > 1) {
+    remove_all(active_list);
+    add_tail(active_list, persons[0]);
   }
 }
 
@@ -403,31 +393,13 @@ bool install() {
     return false;
   }
 
-  uint8_t orig_select[5];
-  uint8_t orig_perform[5];
-  uint8_t orig_cancel[5];
-  memcpy(orig_select, reinterpret_cast<const void*>(kHookSearchSelectSite),
-         sizeof(orig_select));
-  memcpy(orig_perform, reinterpret_cast<const void*>(kHookSearchPerformSite),
-         sizeof(orig_perform));
-  memcpy(orig_cancel, reinterpret_cast<const void*>(kHookCancelStubSite),
-         sizeof(orig_cancel));
-
-  if (!code_patcher::write_call(kHookSearchSelectSite, &hook_search_select)) {
+  patch_txn txn;
+  if (!txn.write_call(kHookSearchSelectSite, &hook_search_select) ||
+      !txn.write_call(kHookSearchPerformSite, &hook_search_perform) ||
+      !txn.write_jmp(kHookCancelStubSite, &tr_search_cancel)) {
     return false;
   }
-  if (!code_patcher::write_call(kHookSearchPerformSite, &hook_search_perform)) {
-    code_patcher::write_bytes(kHookSearchSelectSite, orig_select,
-                              sizeof(orig_select));
-    return false;
-  }
-  if (!code_patcher::write_jmp(kHookCancelStubSite, &tr_search_cancel)) {
-    code_patcher::write_bytes(kHookSearchPerformSite, orig_perform,
-                              sizeof(orig_perform));
-    code_patcher::write_bytes(kHookSearchSelectSite, orig_select,
-                              sizeof(orig_select));
-    return false;
-  }
+  txn.commit();
 
   InterlockedExchange(&g_applied, 1);
   return true;

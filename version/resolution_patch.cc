@@ -4,8 +4,6 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
-#include <utility>
-#include <vector>
 #include "code_patcher.h"
 #include "resolution_config.h"
 #include "resolution_tables.h"
@@ -67,26 +65,6 @@ struct point_i32 {
   int32_t y;
 };
 
-bool is_range_readable(uintptr_t addr, size_t len) {
-  size_t done = 0;
-  while (done < len) {
-    MEMORY_BASIC_INFORMATION mbi = {};
-    if (VirtualQuery(reinterpret_cast<LPCVOID>(addr + done), &mbi,
-                     sizeof(mbi)) == 0) {
-      return false;
-    }
-    if (mbi.State != MEM_COMMIT ||
-        (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
-      return false;
-    }
-    const uintptr_t region_end =
-        reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    const size_t avail = region_end - (addr + done);
-    done += (len - done < avail) ? (len - done) : avail;
-  }
-  return true;
-}
-
 size_t global_patch_size(global_op op) {
   switch (op) {
     case global_op::set_u16_w:
@@ -134,113 +112,30 @@ uintptr_t expected_call_target(call_kind kind) {
   return 0;
 }
 
-class patch_txn final {
- public:
-  ~patch_txn() {
-    if (!committed_) {
-      rollback();
-    }
-  }
-
-  bool write_bytes(uintptr_t addr, const void* data, uint32_t length) {
-    if (addr == 0 || data == nullptr || length == 0) {
-      return false;
-    }
-
-    backup entry;
-    entry.addr = addr;
-    entry.bytes.resize(length);
-    memcpy(entry.bytes.data(), reinterpret_cast<const void*>(addr), length);
-
-    if (!code_patcher::write_bytes(addr, data, length)) {
-      return false;
-    }
-
-    backups_.push_back(std::move(entry));
-    return true;
-  }
-
-  bool write_u8(uintptr_t addr, uint8_t value) {
-    return write_bytes(addr, &value, sizeof(value));
-  }
-
-  bool write_u16(uintptr_t addr, uint16_t value) {
-    return write_bytes(addr, &value, sizeof(value));
-  }
-
-  bool write_i32(uintptr_t addr, int32_t value) {
-    return write_bytes(addr, &value, sizeof(value));
-  }
-
-  bool add_i32(uintptr_t addr, int32_t delta) {
-    if (addr == 0) {
-      return false;
-    }
-    int32_t value = 0;
-    memcpy(&value, reinterpret_cast<const void*>(addr), sizeof(value));
-    value += delta;
-    return write_i32(addr, value);
-  }
-
-  bool write_call(uintptr_t site_va, const void* target) {
-    if (site_va == 0 || target == nullptr) {
-      return false;
-    }
-    const uintptr_t target_va = reinterpret_cast<uintptr_t>(target);
-    const int32_t rel = static_cast<int32_t>(target_va - (site_va + 5));
-    uint8_t buf[5];
-    buf[0] = 0xE8;
-    memcpy(buf + 1, &rel, sizeof(rel));
-    return write_bytes(site_va, buf, sizeof(buf));
-  }
-
-  void commit() {
-    committed_ = true;
-    backups_.clear();
-  }
-
- private:
-  struct backup {
-    uintptr_t addr = 0;
-    std::vector<uint8_t> bytes;
-  };
-
-  void rollback() {
-    for (auto it = backups_.rbegin(); it != backups_.rend(); ++it) {
-      code_patcher::write_bytes(
-          it->addr, it->bytes.data(), static_cast<uint32_t>(it->bytes.size()));
-    }
-    backups_.clear();
-  }
-
-  std::vector<backup> backups_;
-  bool committed_ = false;
-};
-
 // Keep in sync with pre_init_text.bin/pre_init_data.bin checks.
 bool verify_signature() {
   // Ensure the core SafeDisc-decrypted ranges are readable before inspecting bytes.
-  if (!is_range_readable(kViewRectHookSite, 13) ||
-      !is_range_readable(kSehPrologueHookSite, 5) ||
-      !is_range_readable(kTemplateCopyLenSite, 1) ||
-      !is_range_readable(kDerived198BaseImmVa, 4) ||
-      !is_range_readable(kDerived214BaseImmVa, 4) ||
-      !is_range_readable(kDerived198GlobalVa, 4) ||
-      !is_range_readable(kDerived214GlobalVa, 4) ||
-      !is_range_readable(kArg3OneToZeroSite, 1) ||
-      !is_range_readable(kHitTestCenterSite, 40) ||
-      !is_range_readable(kLoad929PlusDwSite, 5) ||
-      !is_range_readable(kAdd95AndOffsetSite, 7) ||
-      !is_range_readable(kRect401c70HookSite, 23) ||
-      !is_range_readable(kRect4d56d0HookSite, 11) ||
-      !is_range_readable(kRect4d58d0FuncVa, 0x28) ||
-      !is_range_readable(kRect576c30HookSite, 32) ||
-      !is_range_readable(kPointRect58e630Site, 31) ||
-      !is_range_readable(kPoint592f20HookSite, 21)) {
+  if (!code_patcher::is_range_readable(kViewRectHookSite, 13) ||
+      !code_patcher::is_range_readable(kSehPrologueHookSite, 5) ||
+      !code_patcher::is_range_readable(kTemplateCopyLenSite, 1) ||
+      !code_patcher::is_range_readable(kDerived198BaseImmVa, 4) ||
+      !code_patcher::is_range_readable(kDerived214BaseImmVa, 4) ||
+      !code_patcher::is_range_readable(kDerived198GlobalVa, 4) ||
+      !code_patcher::is_range_readable(kDerived214GlobalVa, 4) ||
+      !code_patcher::is_range_readable(kArg3OneToZeroSite, 1) ||
+      !code_patcher::is_range_readable(kHitTestCenterSite, 40) ||
+      !code_patcher::is_range_readable(kLoad929PlusDwSite, 5) ||
+      !code_patcher::is_range_readable(kAdd95AndOffsetSite, 7) ||
+      !code_patcher::is_range_readable(kRect401c70HookSite, 23) ||
+      !code_patcher::is_range_readable(kRect4d56d0HookSite, 11) ||
+      !code_patcher::is_range_readable(kRect4d58d0FuncVa, 0x28) ||
+      !code_patcher::is_range_readable(kRect576c30HookSite, 25) ||
+      !code_patcher::is_range_readable(kPointRect58e630Site, 31) ||
+      !code_patcher::is_range_readable(kPoint592f20HookSite, 21)) {
     return false;
   }
   for (const uintptr_t fn : kCrtDerivedInitFuncs) {
-    if (!is_range_readable(fn, 6)) {
+    if (!code_patcher::is_range_readable(fn, 6)) {
       return false;
     }
   }
@@ -275,8 +170,11 @@ bool verify_signature() {
   if (*reinterpret_cast<const uint8_t*>(kArg3OneToZeroSite) != 0x01) {
     return false;
   }
-  static constexpr uint8_t kHitTestOrig[8] = {
-    0x85, 0xDB, 0x0F, 0x8C, 0xFE, 0x00, 0x00, 0x00
+  static constexpr uint8_t kHitTestOrig[40] = {
+    0x85, 0xDB, 0x0F, 0x8C, 0xFE, 0x00, 0x00, 0x00,
+    0x81, 0xFB, 0x20, 0x03, 0x00, 0x00, 0x0F, 0x8F, 0xF2, 0x00, 0x00, 0x00,
+    0x85, 0xFF, 0x0F, 0x8C, 0xEA, 0x00, 0x00, 0x00,
+    0x81, 0xFF, 0x90, 0x01, 0x00, 0x00, 0x0F, 0x8F, 0xDE, 0x00, 0x00, 0x00,
   };
   if (memcmp(reinterpret_cast<const void*>(kHitTestCenterSite),
              kHitTestOrig, sizeof(kHitTestOrig)) != 0) {
@@ -294,14 +192,20 @@ bool verify_signature() {
              kAdd95Orig, sizeof(kAdd95Orig)) != 0) {
     return false;
   }
-  static constexpr uint8_t kRect401Orig[6] = {
-    0x89, 0x85, 0xC8, 0x01, 0x00, 0x00
+  static constexpr uint8_t kRect401Orig[23] = {
+    0x89, 0x85, 0xC8, 0x01, 0x00, 0x00,
+    0xC7, 0x85, 0x60, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x5D, 0xC2, 0x0C, 0x00, 0x90, 0x90, 0x90,
   };
   if (memcmp(reinterpret_cast<const void*>(kRect401c70HookSite),
              kRect401Orig, sizeof(kRect401Orig)) != 0) {
     return false;
   }
-  if (*reinterpret_cast<const uint8_t*>(kRect4d56d0HookSite) != 0xC3) {
+  static constexpr uint8_t kRect4d56Orig[11] = {
+    0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+  };
+  if (memcmp(reinterpret_cast<const void*>(kRect4d56d0HookSite),
+             kRect4d56Orig, sizeof(kRect4d56Orig)) != 0) {
     return false;
   }
   if (*reinterpret_cast<const int32_t*>(kRect4d58d0FuncVa + 0x06) != 0x0E6 ||
@@ -310,20 +214,36 @@ bool verify_signature() {
       *reinterpret_cast<const int32_t*>(kRect4d58d0FuncVa + 0x24) != 0x296) {
     return false;
   }
-  static constexpr uint8_t kRect576Orig[7] = {
-    0x8B, 0x8C, 0x24, 0xB8, 0x00, 0x00, 0x00
+  static constexpr uint8_t kRect576Orig[25] = {
+    0x8B, 0x8C, 0x24, 0xB8, 0x00, 0x00, 0x00,
+    0x5F, 0x5E, 0x5D, 0x5B,
+    0x64, 0x89, 0x0D, 0x00, 0x00, 0x00, 0x00,
+    0x81, 0xC4, 0xB4, 0x00, 0x00, 0x00,
+    0xC3,
   };
   if (memcmp(reinterpret_cast<const void*>(kRect576c30HookSite),
              kRect576Orig, sizeof(kRect576Orig)) != 0) {
     return false;
   }
-  static constexpr uint8_t kPt58eOrig[5] = { 0x8D, 0x4C, 0x24, 0x14, 0xE8 };
+  static constexpr uint8_t kPt58eOrig[31] = {
+    0x8D, 0x4C, 0x24, 0x14,
+    0xE8, 0xF4, 0x06, 0x05, 0x00,
+    0x8B, 0x4C, 0x24, 0x10,
+    0x8B, 0x44, 0x24, 0x0C,
+    0x89, 0x8E, 0x88, 0x24, 0x00, 0x00,
+    0x8B, 0xCE,
+    0x89, 0x86, 0x84, 0x24, 0x00, 0x00,
+  };
   if (memcmp(reinterpret_cast<const void*>(kPointRect58e630Site),
              kPt58eOrig, sizeof(kPt58eOrig)) != 0) {
     return false;
   }
-  static constexpr uint8_t kPt592Orig[6] = {
-    0x8B, 0x7C, 0x24, 0x10, 0x85, 0xFF
+  static constexpr uint8_t kPt592Orig[21] = {
+    0x8B, 0x7C, 0x24, 0x10,
+    0x85, 0xFF,
+    0x0F, 0x8C, 0xB2, 0x00, 0x00, 0x00,
+    0x83, 0xFF, 0x03,
+    0x0F, 0x8D, 0xA9, 0x00, 0x00, 0x00,
   };
   if (memcmp(reinterpret_cast<const void*>(kPoint592f20HookSite),
              kPt592Orig, sizeof(kPt592Orig)) != 0) {
@@ -333,7 +253,7 @@ bool verify_signature() {
   // Verify every global patch target matches expected decrypted value.
   for (const auto& g : kGlobalPatches) {
     const size_t size = global_patch_size(g.op);
-    if (size == 0 || !is_range_readable(g.va, size)) {
+    if (size == 0 || !code_patcher::is_range_readable(g.va, size)) {
       return false;
     }
     if (g.op == global_op::set_u16_w) {
@@ -362,7 +282,7 @@ bool verify_signature() {
 
   // Verify every constant patch site matches expected original immediate.
   for (const auto& c : kConstPatches) {
-    if (!is_range_readable(c.va, c.size)) {
+    if (!code_patcher::is_range_readable(c.va, c.size)) {
       return false;
     }
     if (c.size == 2) {
@@ -380,7 +300,7 @@ bool verify_signature() {
 
   // Verify every E8 call site still starts with 0xE8 and targets the expected function.
   for (const auto& c : kCallRedirects) {
-    if (!is_range_readable(c.site_va, 5)) {
+    if (!code_patcher::is_range_readable(c.site_va, 5)) {
       return false;
     }
     const uint8_t* p = reinterpret_cast<const uint8_t*>(c.site_va);
@@ -399,7 +319,7 @@ bool verify_signature() {
   for (const auto& v : kVtableHooks) {
     const size_t max_len = (v.kind == vtable_kind::vtable_ecx_eax10_no_load) ? 24 : 16;
     if (v.length < 5 || v.length > max_len ||
-        !is_range_readable(v.site_va, v.length)) {
+        !code_patcher::is_range_readable(v.site_va, v.length)) {
       return false;
     }
     const uint8_t* p = reinterpret_cast<const uint8_t*>(v.site_va);
@@ -731,14 +651,16 @@ __declspec(naked) void vt_ecx_edi_edx10() {
 
 __declspec(naked) void vt_push_esi_eax_edx10() {
   // Original site: push esi (y); push eax (x); call [edx+0x10]
+  // Preserve ESI (callee-saved) instead of clobbering it with the return address.
   __asm {
-    xchg dword ptr [esp], esi
+    push eax
+    mov eax, dword ptr [esp + 4]
+    mov dword ptr [esp + 4], esi
     push eax
     mov eax, g_offset_x
-    add dword ptr [esp], eax
-    mov eax, g_offset_y
     add dword ptr [esp + 4], eax
-    push esi
+    mov eax, g_offset_y
+    add dword ptr [esp + 8], eax
     jmp dword ptr [edx + 10h]
   }
 }
@@ -762,14 +684,16 @@ __declspec(naked) void vt_push_edx_esp14_ebx10() {
 
 __declspec(naked) void vt_push_ebx_eax_edx10() {
   // Original site: push ebx (y); push eax (x); call [edx+0x10]
+  // Preserve EBX (callee-saved) instead of clobbering it with the return address.
   __asm {
-    xchg dword ptr [esp], ebx
+    push eax
+    mov eax, dword ptr [esp + 4]
+    mov dword ptr [esp + 4], ebx
     push eax
     mov eax, g_offset_x
-    add dword ptr [esp], eax
-    mov eax, g_offset_y
     add dword ptr [esp + 4], eax
-    push ebx
+    mov eax, g_offset_y
+    add dword ptr [esp + 8], eax
     jmp dword ptr [edx + 10h]
   }
 }
@@ -850,31 +774,35 @@ __declspec(naked) void sp_seh_prologue_hook() {
 
 __declspec(naked) void sp_add_95_and_offset() {
   // Patched at 0x005924d4 (7 bytes replaced: add edx, 0x95; push edx).
-  // Verified against CN FHD 0x590e64/0x590ac1:
-  //   FHD 0x590e64 pushes edx (x) and calls 0x590ac1;
-  //   0x590ac1 computes eax=[esp+4] (pointing to x, with y at [eax+4]),
-  //   adds 0x95 to x, then adds (offset_x, offset_y) to (x, y).
+  // Verified against CN FHD 0x590e64/0x590ac1: adds 0x95 to edx (x), pushes
+  // (x + offset_x, y + offset_y), and preserves original EAX and EDX = x.
   __asm {
     add edx, 95h
-    pop eax
+    xchg edx, dword ptr [esp]
     push edx
-    mov edx, g_offset_x
-    add dword ptr [esp], edx
-    mov edx, g_offset_y
-    add dword ptr [esp + 4], edx
-    jmp eax
+    push eax
+    mov eax, g_offset_x
+    add dword ptr [esp + 8], eax
+    mov eax, g_offset_y
+    add dword ptr [esp + 0Ch], eax
+    pop eax
+    mov edx, dword ptr [esp + 4]
+    sub edx, g_offset_x
+    ret
   }
 }
 
 __declspec(naked) void sp_rect_401c70() {
   // Patched at 0x00401d49 (23 bytes replaced, ends with pop ebp; ret 0Ch).
+  // Original leaves EAX = [ebp + 0x1c0] + 0xf8.
   __asm {
     lea edx, [ebp + 1BCh]
     mov dword ptr [edx + 0Ch], eax
-    xor eax, eax
-    mov dword ptr [edx - 5Ch], eax
+    mov dword ptr [edx - 5Ch], 0
+    push eax
     push edx
     call add_rect_offset
+    pop eax
     pop ebp
     ret 0Ch
   }
@@ -883,9 +811,11 @@ __declspec(naked) void sp_rect_401c70() {
 __declspec(naked) void sp_rect_4d56d0() {
   // Patched at 0x004d6a52 (5 bytes replaced: ret + nops).
   __asm {
+    push eax
     lea edx, [ecx + 0F0h]
     push edx
     call add_rect_offset
+    pop eax
     ret
   }
 }
@@ -893,7 +823,7 @@ __declspec(naked) void sp_rect_4d56d0() {
 #pragma warning(push)
 #pragma warning(disable : 4733)  // Restores original game SEH chain pointer.
 __declspec(naked) void sp_rect_576c30() {
-  // Patched at 0x005784af (32 bytes: epilogue).
+  // Patched at 0x005784af (25 bytes: epilogue through ret).
   // Original:
   //   0x005784af: mov ecx, [esp + 0xb8]
   //   0x005784b6: pop edi; pop esi; pop ebp; pop ebx
@@ -902,9 +832,11 @@ __declspec(naked) void sp_rect_576c30() {
   //   0x005784c7: ret
   // Note: add_rect_offset is __stdcall (cleans its 1 pushed arg).
   __asm {
+    push eax
     lea edx, [esi + 33F4h]
     push edx
     call add_rect_offset
+    pop eax
     mov ecx, dword ptr [esp + 0B8h]
     pop edi
     pop esi
@@ -943,14 +875,16 @@ __declspec(naked) void sp_point_592f20() {
     mov edi, dword ptr [esp + 10h]
     cmp edi, 3
     jae out_of_range
-    lea eax, [esp + 20h]
+    pushad
+    lea eax, [esp + 40h]  // original [esp + 0x20] + pushad (0x20)
     push eax
     call add_point_offset
-    mov eax, 005945B9h
-    jmp eax
+    popad
+    push 005945B9h
+    ret
   out_of_range:
-    mov eax, 00594662h
-    jmp eax
+    push 00594662h
+    ret
   }
 }
 
@@ -1225,17 +1159,9 @@ bool patch_special_cases(patch_txn& txn) {
     return false;
   }
 
-  // 11. FUN_00576c30 (KR 0x005784af) rect offset in epilogue (32 bytes -> jmp trampoline).
-  {
-    uint8_t buf[32];
-    memset(buf, 0x90, sizeof(buf));
-    const int32_t rel = static_cast<int32_t>(
-        reinterpret_cast<uintptr_t>(&sp_rect_576c30) - (kRect576c30HookSite + 5));
-    buf[0] = 0xE9;
-    memcpy(buf + 1, &rel, sizeof(rel));
-    if (!txn.write_bytes(kRect576c30HookSite, buf, sizeof(buf))) {
-      return false;
-    }
+  // 11. FUN_00576c30 (KR 0x005784af) rect offset in epilogue (25 bytes -> jmp trampoline).
+  if (!txn.write_jmp_with_nops(kRect576c30HookSite, &sp_rect_576c30, 25)) {
+    return false;
   }
 
   // 12. FUN_0058e630 (KR 0x0058fc93..0x0058fcb1, 31 bytes).
